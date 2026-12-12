@@ -1,0 +1,127 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  CUSTOMER
+}
+
+enum Provider {
+  GOOGLE
+  MICROSOFT
+}
+
+enum OrderStatus {
+  PENDING
+  PROVISIONING
+  ACTIVE
+  FAILED
+}
+
+enum MailboxStatus {
+  PENDING
+  PROVISIONING
+  ACTIVE
+  FAILED
+}
+
+enum ActorType {
+  CUSTOMER
+  ADMIN
+  WORKER
+  SYSTEM
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  orders   Order[]
+  sessions Session[]
+}
+
+// Server-side sessions: only the SHA-256 hash of the cookie token is stored.
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Order {
+  id             String      @id @default(cuid())
+  customerId     String
+  domain         String
+  provider       Provider
+  mailboxCount   Int
+  status         OrderStatus @default(PENDING)
+  idempotencyKey String
+  // Hash of the normalized request payload; detects key reuse with a different payload.
+  requestHash    String
+  // Worker lease (crash recovery). Not part of the status machine.
+  lockedBy       String?
+  leaseExpiresAt DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  customer  User       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  mailboxes Mailbox[]
+  auditLogs AuditLog[]
+
+  // Idempotency is enforced by the database, scoped per customer.
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@index([provider])
+  @@index([status, leaseExpiresAt])
+}
+
+model Mailbox {
+  id            String        @id @default(cuid())
+  orderId       String
+  mailboxNumber Int
+  status        MailboxStatus @default(PENDING)
+  failureReason String?
+  attempts      Int           @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  // An order can never contain duplicate mailbox numbers.
+  @@unique([orderId, mailboxNumber])
+  @@index([orderId, status])
+}
+
+model AuditLog {
+  id             String       @id @default(cuid())
+  orderId        String
+  previousStatus OrderStatus?
+  newStatus      OrderStatus
+  actorId        String?
+  actorType      ActorType
+  description    String
+  createdAt      DateTime     @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+}
