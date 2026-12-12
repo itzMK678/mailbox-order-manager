@@ -15,7 +15,7 @@
     "db:reset": "prisma migrate reset --force",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.mts",
     "postinstall": "prisma generate"
   },
   "prisma": {
